@@ -7,9 +7,8 @@
   const skip=document.getElementById('skip-scene');
   const controls=document.querySelector('.scene-controls');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const seen='arryaa.assembly.1';
-  let first=root.dataset.current==='home' && !reduced.matches;
-  try { if (sessionStorage.getItem(seen)) first=false; } catch {}
+  const first=root.dataset.current==='home' && !reduced.matches;
+  const smallScreen=matchMedia('(max-width: 900px), (pointer: coarse)');
   let assembling=first, paused=reduced.matches, inFrame=true;
   let world, movie, reveal, ambient, showSkip, loading=false, fallback=false, software=false;
   let t=first?0:5, prev=0, lastDraw=0, frame=0, arriving=0, timeout=0;
@@ -40,15 +39,21 @@
     t=Math.max(t,4.1);
     clearTimeout(showSkip);
     if(movie)selectFilm(false);
-    try { sessionStorage.setItem(seen,'1'); } catch {}
+    resetPlayPrompt();
     root.classList.remove('assembling','begun');
     if(animate&&!reduced.matches){
       root.classList.add('arrived');
       arriving=setTimeout(()=>root.classList.remove('arrived'),1200);
     }
+    document.dispatchEvent(new Event('introfinished'));
     changed();
     invalidate();
   }
+  function resetPlayPrompt(){
+    playPrompt?.remove();
+    playPrompt=null;
+  }
+  let playPrompt=null;
   function still(error){
     if(fallback)return;
     fallback=true;
@@ -69,11 +74,22 @@
       if(!inFrame||!home()||paused||document.hidden)movie.pause();
       else if(movie.paused){
         if(movie.readyState>=2){poster.hidden=true;movie.hidden=false}
-        movie.play().catch(error=>{
-        if(!movie||error.name==='AbortError')return;
-        // Power saving modes can disallow even silent autoplay.
-        paused=true;
-        finish();
+        const clip=movie;
+        clip.play().catch(error=>{
+          if(clip!==movie||error.name==='AbortError')return;
+          if(!assembling||error.name!=='NotAllowedError'){still(error);return}
+          clearTimeout(timeout);
+          if(playPrompt)return;
+          root.classList.add('begun');
+          playPrompt=document.createElement('button');
+          playPrompt.type='button';
+          playPrompt.textContent='Play intro';
+          playPrompt.style.cssText='width:auto;padding:0 18px';
+          playPrompt.onclick=()=>{
+            resetPlayPrompt();
+            clip.play().catch(error=>{if(clip===movie)still(error)});
+          };
+          controls.prepend(playPrompt);
         });
       }
       return;
@@ -109,7 +125,8 @@
         const bounds=stage.getBoundingClientRect();
         const w=bounds.width, h=bounds.height;
         if(!w||!h)return;
-        const scale=software?Math.min(1.4,1260/w):Math.min(3,Math.max(1.6,devicePixelRatio));
+        const scale=software?Math.min(1.4,1260/w):smallScreen.matches?
+          Math.min(2,1920/w,Math.max(1.5,devicePixelRatio)):Math.min(3,Math.max(1.6,devicePixelRatio));
         if(w!==width||h!==height||density!==scale){
           world.resize(w,h,scale);
           width=w;height=h;density=scale;
@@ -118,11 +135,11 @@
       }
       world.draw(t,x,y);
       poster.hidden=true;
-    }catch(error){still(error);return}
+    }catch(error){switchToFilm();return}
     if(assembling && t>.55){
       root.classList.add('begun');
       if(t>=4.1)finish(true);
-    }
+      }
     schedule();
   }
 
@@ -143,7 +160,15 @@
       clip.hidden=false;
       poster.hidden=true;
     }
-    if(clip.readyState<2)timeout=setTimeout(()=>still(),12000);
+      if(clip.readyState<2)timeout=setTimeout(()=>still(),12000);
+  }
+  function switchToFilm(){
+    if(fallback||movie)return;
+    clearTimeout(timeout);
+    cancelAnimationFrame(frame);
+    frame=0;
+    world=null;
+    useFilm();
   }
   function useFilm(){
     if(fallback||movie)return;
@@ -166,7 +191,7 @@
         if(paused && !poster.hidden)return;
         poster.hidden=true;
         clip.hidden=false;
-      });
+        });
       stage.appendChild(clip);
     }
     reveal.addEventListener('playing',()=>{
@@ -202,15 +227,17 @@
     }
     const script=document.createElement('script');
     script.src='assets/world.js';
-    script.onerror=()=>still();
-    timeout=setTimeout(()=>still(),15000);
+    script.onerror=switchToFilm;
+    timeout=setTimeout(switchToFilm,15000);
     script.onload=async()=>{
       try {
-        if(fallback)return;
-        world=await window.startWorld(canvas,gl);
+        if(fallback||movie)return;
+        const ready=await window.startWorld(canvas,gl);
+        if(fallback||movie)return;
+        world=ready;
         clearTimeout(timeout);
         invalidate();
-      } catch(error) {still(error)}
+      } catch(error) {switchToFilm()}
     };
     document.head.append(script);
   }
@@ -228,7 +255,7 @@
     inFrame=entry.isIntersecting;
     schedule();
   }).observe(stage);
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();still()});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();switchToFilm()});
   document.addEventListener('visibilitychange',schedule);
   window.addEventListener('pageshow',invalidate);
   window.addEventListener('routechange',()=>{
@@ -246,3 +273,5 @@
   if(first)start();
   init();
 })();
+
+
