@@ -153,9 +153,9 @@
     // Hash navigations also fire popstate. Our own history entries have a key.
     traversing = Boolean(event.state?.pageKey);
   });
-  function showPage(initial = false) {
+  function showPage(initial = false, opening = false) {
     if (!initial) window.dispatchEvent(new CustomEvent('routechange'));
-    const hash = location.hash.slice(1);
+    const hash = opening ? 'home' : location.hash.slice(1);
     if (hash === 'main' && activePage) {
       main.focus({preventScroll: true});
       window.scrollTo(0, 0);
@@ -210,5 +210,11 @@
     }
   });
   reduced.addEventListener('change', () => pageAnimation?.cancel());
-  showPage(true);
+  const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  const deferPage = reload && !reduced.matches && location.hash && location.hash !== '#home';
+  if (deferPage) {
+    document.addEventListener('introfinished', () => showPage(true), {once:true});
+  }
+  showPage(true, Boolean(deferPage));
 })();
+
