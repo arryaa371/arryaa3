@@ -1,11 +1,7 @@
-import {readFileSync,writeFileSync,mkdirSync,copyFileSync,existsSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
 process.chdir(fileURLToPath(new URL('.',import.meta.url)));
-if (process.env.VERCEL && existsSync('dist/index.html') && existsSync('dist/assets/world.js')) {
-  console.log('Using the checked-in dist build on Vercel.');
-  process.exit(0);
-}
 const text = path => readFileSync(path,'utf8');
 const data = (path, type) => 'data:'+type+';base64,'+readFileSync(path).toString('base64');
 mkdirSync('dist/assets',{recursive:true});
